@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/transcribe-a-file.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/transcribe-a-file.md; edits here are overwritten. -->
 
 # Transcribe a file
 
@@ -27,7 +27,7 @@ Send an `Idempotency-Key` with the upload. If the API answers `503 unavailable` 
 
 A job moves `queued` → `transcribing` → `done`, or `failed` with `error` and, when it is machine-readable, `errorCode` (`insufficient_credit`: the file costs more than the account's credit). A link job passes through `fetching` first ([Transcribe a link](transcribe-a-link.md)).
 
-There are no webhooks. Read `GET /v1/transcriptions/{id}/job` until the state is `done` or `failed`: `vs.transcriptions.waitForJob` (`wait_for_job` in Python, `waitForJob` in Java) does it every 2 s, and hands each read to `onProgress` (`on_progress` in Python, `WaitOptions.onProgress` in Java) with `progress.pct` (0 to 100) and `progress.processedS`, the media seconds done so far; the program prints a line only when the state or the percentage changes. A page that is open anyway can follow the transcription's events socket instead (`WS /v1/transcriptions/{id}/events`, a `job.progress` frame per step).
+There are no webhooks. Read `GET /v1/transcriptions/{id}/job` until the state is `done` or `failed`: `vs.transcriptions.waitForJob` (`wait_for_job` in Python and Ruby, `WaitForJobAsync` in C#, `WaitForJob` in Go) does it every 2 s, and hands each read to `onProgress` (`on_progress` in Python and Ruby, `OnProgress` in C# and Go) with `progress.pct` (0 to 100) and `progress.processedS`, the media seconds done so far; the program prints a line only when the state or the percentage changes. A page that is open anyway can follow the transcription's events socket instead (`WS /v1/transcriptions/{id}/events`, a `job.progress` frame per step).
 
 ## 3. Read the transcript
 
@@ -39,16 +39,17 @@ There are no webhooks. Read `GET /v1/transcriptions/{id}/job` until the state is
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Transcribe.java`
 
 ```java
 import com.vocalstack.RequestOptions;
-import com.vocalstack.Transcriptions;
+import com.vocalstack.Transcriptions.WaitOptions;
 import com.vocalstack.Upload;
 import com.vocalstack.VocalStack;
 import com.vocalstack.model.CreateTranscription;
+import com.vocalstack.model.JobState;
 import com.vocalstack.model.SentenceView;
 import com.vocalstack.model.SettingsPatch;
 import com.vocalstack.model.SpeakerLabels;
@@ -57,25 +58,21 @@ import com.vocalstack.model.Transcription;
 import com.vocalstack.model.TranscriptionJob;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.UUID;
 
 public class Transcribe {
     public static void main(String[] args) throws Exception {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
-            CreateTranscription options = CreateTranscription.builder()
-                    .name("Talk")
-                    .settings(SettingsPatch.builder().spokenLanguage("en").speakerLabels(SpeakerLabels.of("on")).build())
-                    .build();
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             Transcription tx = vs.transcriptions().create(
-                    options,
+                    CreateTranscription.builder().name("Talk")
+                            .settings(SettingsPatch.builder().spokenLanguage("en").speakerLabels(SpeakerLabels.ON).build())
+                            .build(),
                     Upload.of(Path.of("talk.mp3")),
                     RequestOptions.idempotencyKey(UUID.randomUUID().toString())); // makes a retried upload safe
 
             String[] last = {""};
-            TranscriptionJob job = vs.transcriptions().waitForJob(tx.id(), Transcriptions.WaitOptions.create().onProgress(j -> {
+            TranscriptionJob job = vs.transcriptions().waitForJob(tx.id(), WaitOptions.create().onProgress(j -> {
                 // Called on every read of the job: print it when it changes.
                 String line = j.state() + " " + j.progress().pct() + "%";
                 if (!line.equals(last[0])) {
@@ -83,8 +80,8 @@ public class Transcribe {
                     System.out.println(line);
                 }
             }));
-            if (!"done".equals(job.state().value())) {
-                throw new IllegalStateException("transcription " + job.state() + ": " + job.error());
+            if (!JobState.DONE.equals(job.state())) {
+                throw new IllegalStateException("transcription " + job.state() + ": " + Objects.toString(job.error(), ""));
             }
 
             TranscriptSnapshot snapshot = vs.transcriptions().transcript(tx.id());
@@ -92,7 +89,7 @@ public class Transcribe {
                 System.out.println(s.speaker() >= 0 ? "[speaker " + s.speaker() + "] " + s.text() : s.text());
             }
 
-            byte[] srt = vs.transcriptions().export(tx.id(), "srt");
+            byte[] srt = vs.transcriptions().export(tx.id(), "srt"); // the file's bytes
             Files.write(Path.of("talk.srt"), srt);
             System.out.println("wrote talk.srt");
         }
