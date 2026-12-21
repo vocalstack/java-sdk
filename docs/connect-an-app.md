@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/connect-an-app.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/connect-an-app.md; edits here are overwritten. -->
 
 # Connect an app with one click
 
@@ -57,7 +57,7 @@ The key is listed in Developers → API keys under your `client_name`, marked as
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `ConnectApp.java`
 
@@ -66,38 +66,42 @@ import com.vocalstack.VocalStack;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public class ConnectApp {
     static final String DASHBOARD = System.getenv().getOrDefault("VOCALSTACK_DASHBOARD_URL", "https://app.vocalstack.com");
     static final String REDIRECT_URI = "https://example.com/api/vocalstack/callback";
-    // One sign-in in flight per state; keep these in your session store instead.
+    // One sign-in in flight; keep these in your session store instead.
     static final Map<String, String> PENDING = new ConcurrentHashMap<>();
     static final SecureRandom RANDOM = new SecureRandom();
 
-    static String token(int bytes) {
-        byte[] b = new byte[bytes];
-        RANDOM.nextBytes(b);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    static String base64url(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    static String connectUrl() throws Exception {
-        String state = token(24);
-        String verifier = token(48);
+    static String randomBase64url(int bytes) {
+        byte[] b = new byte[bytes];
+        RANDOM.nextBytes(b);
+        return base64url(b);
+    }
+
+    public static String connectUrl() throws NoSuchAlgorithmException {
+        String state = randomBase64url(24);
+        String verifier = randomBase64url(48);
         PENDING.put(state, verifier);
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-        String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         Map<String, String> q = new LinkedHashMap<>();
         q.put("response_type", "code");
         q.put("client_name", "example.com (My CMS)");
         q.put("redirect_uri", REDIRECT_URI);
         q.put("state", state);
-        q.put("code_challenge", challenge);
+        q.put("code_challenge", base64url(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII))));
         q.put("code_challenge_method", "S256");
         q.put("scope", "read write");
         return DASHBOARD + "/connect?" + q.entrySet().stream()
@@ -105,7 +109,7 @@ public class ConnectApp {
                 .collect(Collectors.joining("&"));
     }
 
-    static String callback(Map<String, String> query) {
+    public static String callback(Map<String, String> query) {
         String verifier = PENDING.remove(query.getOrDefault("state", ""));
         if (verifier == null) {
             throw new IllegalStateException("unknown or reused state");
@@ -118,18 +122,15 @@ public class ConnectApp {
         try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").build()) {
             token = vs.connect().token(query.getOrDefault("code", ""), verifier, REDIRECT_URI);
         }
-        String key = (String) token.get("access_token");
-        System.out.println("connected (" + token.get("scope") + ")");
+        Map<?, ?> workspace = (Map<?, ?>) token.get("workspace");
+        System.out.println("connected to " + workspace.get("name") + " (" + token.get("scope") + ")");
 
+        String key = (String) token.get("access_token");
         try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(key).build()) {
             Map<String, Object> me = vs.me().get();
-            System.out.println(String.valueOf(me.get("apiKeyId")).equals(String.valueOf(token.get("key_id"))));
+            System.out.println(Objects.equals(me.get("apiKeyId"), token.get("key_id")));
         }
         return key;
-    }
-
-    public static void main(String[] args) throws Exception {
-        System.out.println("Send the person to " + connectUrl());
     }
 }
 ```

@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 public final class VocalStack implements AutoCloseable {
     public static final String DEFAULT_BASE_URL = "https://api.vocalstack.com";
-    public static final String VERSION = "2.9.0";
+    public static final String VERSION = "2.9.2";
 
     private final Transport t;
     private final Realtime realtime;

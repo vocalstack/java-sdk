@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/search-transcriptions.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/search-transcriptions.md; edits here are overwritten. -->
 
 # Search your transcriptions
 
@@ -25,7 +25,7 @@
 | `createdAfter`, `createdBefore` | An RFC 3339 time, or a `YYYY-MM-DD` date for the whole day (UTC) |
 | `lifecycle` | `active` (the default), `archived` or `all` |
 
-`GET /v1/transcriptions?q=interview&site=youtube&language=en&createdAfter=2026-01-01` is every English YouTube interview made this year. A value that does not parse (a `kind` of `video`, a date of `yesterday`) is `400 invalid_options`. In the SDKs, `list()` reads every page of matches and `listPage()` reads one.
+`GET /v1/transcriptions?q=interview&site=youtube&language=en&createdAfter=2026-01-01` is every English YouTube interview made this year. A value that does not parse (a `kind` of `video`, a date of `yesterday`) is `400 invalid_options`. In the SDKs, `list()` reads every page of matches and `listPage()` reads one (`list_page` in Python and Ruby, `ListAsync`/`ListPageAsync` in C#, `List`/`ListPage` in Go).
 
 ## 2. Keep the shared ones
 
@@ -48,9 +48,9 @@ Anyone with a share code can open that transcript at `/v1/shares/{code}`: share 
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
-### `SearchTranscriptions.java`
+### `Search.java`
 
 ```java
 import com.vocalstack.TranscriptionFilters;
@@ -59,12 +59,9 @@ import com.vocalstack.model.Transcription;
 import com.vocalstack.model.TranscriptionPage;
 import java.util.List;
 
-public class SearchTranscriptions {
+public class Search {
     public static void main(String[] args) {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             TranscriptionPage page = vs.transcriptions().listPage("active", null, 20,
                     TranscriptionFilters.create().q("interview").site("youtube").language("en").createdAfter("2026-01-01"));
             System.out.println(page.total() + " match");

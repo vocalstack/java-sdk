@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/translation-and-voices.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/translation-and-voices.md; edits here are overwritten. -->
 
 # Live translation and spoken translations
 
@@ -66,30 +66,35 @@ To have a file read aloud in a language, ask for it with `POST /v1/transcription
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Translate.java`
 
 ```java
+import com.vocalstack.RealtimeOptions;
 import com.vocalstack.RealtimeSession;
 import com.vocalstack.VocalStack;
 import com.vocalstack.model.InputKind;
 import com.vocalstack.model.InputOptions;
 import com.vocalstack.model.SentenceOptions;
+import com.vocalstack.model.SentenceSegment;
+import com.vocalstack.model.SentenceStatus;
 import com.vocalstack.model.ServerFrame;
 import com.vocalstack.model.SessionOptions;
 import com.vocalstack.model.VoiceCatalogue;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
 
 public class Translate {
-    public static void main(String[] args) throws Exception {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+    public static void main(String[] args) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             // For information: VocalStack picks the voice that reads each speaker.
             VoiceCatalogue catalogue = vs.voices().available("es");
             if (catalogue.voices().isEmpty()) {
@@ -98,25 +103,44 @@ public class Translate {
 
             // A file at full speed here; a microphone works the same (Stream a microphone).
             SessionOptions options = SessionOptions.builder()
-                    .input(InputOptions.builder().kind(InputKind.of("file")).build())
+                    .input(InputOptions.builder().kind(InputKind.FILE).build())
                     .spokenLanguage("en")
                     .translate(List.of("es"))
                     .sentences(SentenceOptions.builder().enabled(true).build())
                     .voice(List.of("es"))
                     .build();
-            try (RealtimeSession session = vs.realtime().connect(options)) {
-                Thread sender = new Thread(() -> session.sendFile(Path.of("talk.mp3")));
-                sender.start();
-                for (ServerFrame event : session) {
-                    if (event instanceof ServerFrame.TranscriptSentence s && "closed".equals(String.valueOf(s.sentence().status()))) {
-                        System.out.println(s.sentence().text());
-                        System.out.println("  es: " + (s.sentence().translations() == null ? null : s.sentence().translations().get("es")));
-                    } else if (event instanceof ServerFrame.TranscriptVoice v && v.audio() != null) {
-                        long part = v.part() == null ? 0 : v.part();
-                        Files.write(Path.of("es-" + v.sentenceId() + "-" + part + ".ogg"), Base64.getDecoder().decode(v.audio()));
+            // The clips arrive as transcript.voice frames: onFrame sees every frame.
+            RealtimeOptions clips = RealtimeOptions.builder().onFrame(f -> {
+                if (f instanceof ServerFrame.TranscriptVoice v && v.audio() != null) {
+                    try {
+                        Files.write(Path.of("es-" + v.sentenceId() + "-" + Objects.requireNonNullElse(v.part(), 0L) + ".ogg"), Base64.getDecoder().decode(v.audio()));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
                     }
                 }
-                sender.join();
+            }).build();
+            try (RealtimeSession session = vs.realtime().connect(options, clips)) {
+                Thread sender = new Thread(() -> session.sendFile(Path.of("talk.mp3")));
+                sender.setDaemon(true);
+                sender.start();
+
+                Map<Long, SentenceSegment> sentences = new TreeMap<>();
+                for (ServerFrame event : session) {
+                    if (!(event instanceof ServerFrame.TranscriptSentence ev)) {
+                        continue;
+                    }
+                    SentenceSegment s = ev.sentence();
+                    if (SentenceStatus.DROPPED.equals(s.status())) {
+                        sentences.remove(s.sentenceId());
+                    } else {
+                        sentences.put(s.sentenceId(), s); // upsert by sentenceId
+                    }
+                    if (SentenceStatus.CLOSED.equals(s.status())) {
+                        Map<String, String> tr = Objects.requireNonNullElse(s.translations(), Map.of());
+                        System.out.println(s.text() + "\n  es: " + tr.get("es"));
+                    }
+                }
+                System.out.println(sentences.size() + " sentences; the Spanish clips are es-<sentence>-<part>.ogg");
             }
         }
     }

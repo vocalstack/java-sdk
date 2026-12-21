@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/go-live.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/go-live.md; edits here are overwritten. -->
 
 # Go live
 
@@ -31,7 +31,7 @@ A realtime session is gone when its socket closes. To keep what is said, and let
 
 ## 4. Publish audio
 
-Connect to `streamUrl` and publish exactly as on a realtime session ([Stream a microphone](stream-a-microphone.md)): wait for `session.ready`, send raw PCM (`pcm_f32le`, 16 kHz, mono) as binary frames, and read commits back. The difference is that every commit is also stored and fanned out to the transcription's subscribers, translated into the languages they read. A cold machine can take a minute to become ready: give `connect` a long ready deadline (`readyDeadlineMs`, `ready_deadline_s`, PHP's `readyDeadline:` in seconds).
+Connect to `streamUrl` and publish exactly as on a realtime session ([Stream a microphone](stream-a-microphone.md)): wait for `session.ready`, send raw PCM (`pcm_f32le`, 16 kHz, mono) as binary frames, and read commits back. The difference is that every commit is also stored and fanned out to the transcription's subscribers, translated into the languages they read. A cold machine can take a minute to become ready: give `connect` a long ready deadline (`readyDeadlineMs`; `ready_deadline_s` in Python and Ruby; `readyDeadline` in seconds in PHP and Swift, as a `Duration` in Java, a `TimeSpan` in C#, a `time.Duration` in Go).
 
 ## 5. Pause, resume and stop
 
@@ -39,7 +39,7 @@ Control is HTTP, never a frame on the socket: `pause` (idempotent), `resume`, an
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Live.java`
 
@@ -56,16 +56,15 @@ import com.vocalstack.model.Settings;
 import com.vocalstack.model.Transcription;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Live {
-    // -re is not needed here: paceRealtime sends the PCM at its own pace.
-    static final List<String> DECODE = List.of("ffmpeg", "-loglevel", "error", "-i", "talk.mp3", "-f", "f32le", "-ac", "1", "-ar", "16000", "-");
+    // -re reads the file at its own pace, as a microphone would arrive. For a
+    // microphone: -f avfoundation -i :0 (macOS), -f pulse -i default (Linux).
+    static final List<String> FFMPEG = List.of("ffmpeg", "-loglevel", "error", "-re", "-i", "talk.mp3", "-f", "f32le", "-ac", "1", "-ar", "16000", "-");
 
     public static void main(String[] args) throws Exception {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             Transcription tx = vs.transcriptions().createLive(CreateLiveTranscription.builder()
                     .name("Town hall")
                     .settings(Settings.builder().spokenLanguage("en").build())
@@ -77,21 +76,37 @@ public class Live {
 
             PublishGrant grant = vs.transcriptions().start(tx.id());
 
-            Process ffmpeg = new ProcessBuilder(DECODE).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-            byte[] pcm = ffmpeg.getInputStream().readAllBytes();
-            try (RealtimeSession stream = vs.transcriptions().publish(grant, RealtimeOptions.builder().readyDeadline(Duration.ofSeconds(180)).build())) {
-                // Real time, then eof(): the transcription ends.
-                Thread feeder = new Thread(() -> RealtimeSession.paceRealtime(stream, pcm));
+            RealtimeOptions coldStart = RealtimeOptions.builder().readyDeadline(Duration.ofSeconds(180)).build(); // a cold machine can take a while
+            try (RealtimeSession stream = vs.transcriptions().publish(grant, coldStart)) {
+                Process ffmpeg = new ProcessBuilder(FFMPEG).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                Thread feeder = new Thread(() -> stream.sendStream(ffmpeg.getInputStream()));
+                feeder.setDaemon(true);
                 feeder.start();
+
+                // sendStream sends eof when the audio ends, which ends the transcription; pause, resume and stop are HTTP.
+                AtomicBoolean streaming = new AtomicBoolean(true);
+                Thread main = Thread.currentThread();
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> { // Ctrl-C
+                    if (streaming.get()) {
+                        ffmpeg.destroy();
+                        vs.transcriptions().pause(tx.id());
+                        vs.transcriptions().stop(tx.id()); // only from paused
+                        try {
+                            main.join();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                }));
+
                 for (ServerFrame event : stream) {
                     if (event instanceof ServerFrame.TranscriptCommitted c) {
                         System.out.println("#" + c.segment().seq() + " " + c.segment().text());
                     }
                 }
-                feeder.join();
+                streaming.set(false);
             }
 
-            // To end without eof: vs.transcriptions().pause(tx.id()), then stop(tx.id()).
             System.out.println("ended: " + vs.transcriptions().get(tx.id()).state());
         }
     }

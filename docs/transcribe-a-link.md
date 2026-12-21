@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/transcribe-a-link.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/transcribe-a-link.md; edits here are overwritten. -->
 
 # Transcribe a link
 
@@ -21,7 +21,7 @@ The probe is optional, and limited to 60 calls a minute. Links to private, loopb
 
 ## 2. Create the transcription
 
-`POST /v1/transcriptions` with JSON `{ "url": "…" }` (and optional `name` and `settings`, as for a file) answers `201` at once; the server fetches the link afterwards. `vs.transcriptions.createFromUrl(url)` is the same call (`$vs->transcriptions->createFromUrl($url)` in PHP). An `Idempotency-Key` makes a retried create return the first transcription instead of a second one.
+`POST /v1/transcriptions` with JSON `{ "url": "…" }` (and optional `name` and `settings`, as for a file) answers `201` at once; the server fetches the link afterwards. `vs.transcriptions.createFromUrl(url)` is the same call (`$vs->transcriptions->createFromUrl($url)` in PHP, `CreateFromUrlAsync` in C#, `CreateFromURL` in Go, `create_from_url` in Ruby). An `Idempotency-Key` makes a retried create return the first transcription instead of a second one.
 
 ## 3. Wait for the fetch and the transcription
 
@@ -33,45 +33,36 @@ A link job starts in `fetching`, then moves to `transcribing` and `done` (or `fa
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Link.java`
 
 ```java
 import com.vocalstack.RequestOptions;
-import com.vocalstack.Transcriptions;
+import com.vocalstack.Transcriptions.WaitOptions;
 import com.vocalstack.VocalStack;
 import com.vocalstack.model.CreateTranscription;
 import com.vocalstack.model.JobProgress;
+import com.vocalstack.model.JobState;
+import com.vocalstack.model.LinkKind;
 import com.vocalstack.model.LinkProbe;
 import com.vocalstack.model.SentenceView;
 import com.vocalstack.model.Transcription;
 import com.vocalstack.model.TranscriptionJob;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class Link {
-    static void show(TranscriptionJob job) {
-        JobProgress p = job.progress();
-        if ("fetching".equals(job.state().value())) {
-            System.out.println((p.phase() == null ? "fetching" : p.phase()) + " " + (p.phasePct() == null ? 0 : p.phasePct()) + "%");
-        } else {
-            System.out.println(job.state() + " " + p.pct() + "%");
-        }
-    }
-
     public static void main(String[] args) {
         String url = args.length > 0 ? args[0] : "https://raw.githubusercontent.com/openai/whisper/main/tests/jfk.flac";
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             LinkProbe probe = vs.transcriptions().probe(url);
-            if (!Boolean.TRUE.equals(probe.ok())) {
+            if (!probe.ok()) {
                 throw new IllegalStateException("that link did not open: " + probe.problem());
             }
-            if ("live".equals(probe.kind().value())) {
+            if (LinkKind.LIVE.equals(probe.kind())) {
                 throw new IllegalStateException("a live link: record it with a live transcription instead");
             }
 
@@ -80,11 +71,18 @@ public class Link {
                     null,
                     RequestOptions.idempotencyKey(UUID.randomUUID().toString()));
 
-            TranscriptionJob job = vs.transcriptions().waitForJob(tx.id(), Transcriptions.WaitOptions.create()
+            TranscriptionJob job = vs.transcriptions().waitForJob(tx.id(), WaitOptions.create()
                     .interval(Duration.ofSeconds(3))
-                    .onProgress(Link::show));
-            if (!"done".equals(job.state().value())) {
-                throw new IllegalStateException("transcription " + job.state() + ": " + job.error());
+                    .onProgress(j -> {
+                        JobProgress p = j.progress();
+                        if (JobState.FETCHING.equals(j.state())) {
+                            System.out.println(Objects.toString(p.phase(), "fetching") + " " + Objects.requireNonNullElse(p.phasePct(), 0) + "%");
+                        } else {
+                            System.out.println(j.state() + " " + p.pct() + "%");
+                        }
+                    }));
+            if (!JobState.DONE.equals(job.state())) {
+                throw new IllegalStateException("transcription " + job.state() + ": " + Objects.toString(job.error(), ""));
             }
 
             System.out.println(vs.transcriptions().transcript(tx.id()).sentences().stream()

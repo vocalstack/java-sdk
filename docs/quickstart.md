@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/quickstart.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/quickstart.md; edits here are overwritten. -->
 
 # Quickstart
 
@@ -20,21 +20,15 @@ A key is for servers and scripts. The API refuses one sent from a web page or in
 
 ## 2. Install an SDK
 
-Three SDKs, one client each (`VocalStack`), grouped by resource: `vs.transcriptions`, `vs.broadcasts`, `vs.realtime` and a few more (`$vs->transcriptions` and so on in PHP). TypeScript runs on Node 20 or newer and in browsers; Python is asyncio, 3.10 or newer; PHP is synchronous, 8.1 or newer, installed with Composer. This edition is for the Java SDK: Java 17 or newer, `com.vocalstack:vocalstack` from Maven Central, every call blocking with an `Async` twin that returns a `CompletableFuture`.
-
-```xml
-<dependency>
-    <groupId>com.vocalstack</groupId>
-    <artifactId>vocalstack</artifactId>
-    <version>2.9.0</version>
-</dependency>
-```
+Eight SDKs, one client each, grouped by resource: `vs.transcriptions`, `vs.broadcasts`, `vs.realtime` and a few more (`$vs->transcriptions` in PHP, `vs.Transcriptions` in C# and Go, `vs.transcriptions()` in Java). TypeScript runs on Node 20 or newer and in browsers; Python is asyncio, 3.10 or newer; PHP is synchronous, 8.1 or newer; Java needs 17 or newer (Kotlin too), each call blocking with an `Async` twin; C# is async, on .NET 8 or newer; Go needs 1.22 or newer, with a `context.Context` on every call; Swift is `async throws`, for iOS 15 or macOS 12 and newer, with `VocalStackMic` for the microphone; Ruby is synchronous, 3.1 or newer.
 
 ```kotlin
-implementation("com.vocalstack:vocalstack:2.9.0")
+// Gradle (build.gradle.kts)
+implementation("com.vocalstack:vocalstack:2.9.2")
+// Maven: <dependency> com.vocalstack:vocalstack:2.9.2
 ```
 
-Each SDK installs from its registry: npm, PyPI or Packagist. With HTTP + WebSocket there is nothing to install: the programs use curl and jq, and Node 22's built-in WebSocket (any WebSocket client works).
+Each SDK installs from its registry: npm, PyPI, Packagist, Maven Central, NuGet, the Go module proxy, Swift Package Manager (from GitHub) or RubyGems. With HTTP + WebSocket there is nothing to install: the programs use curl and jq, and Node 22's built-in WebSocket (any WebSocket client works).
 
 ## 3. Transcribe a file
 
@@ -50,34 +44,47 @@ Every transcription is real usage: its audio spends the account's credit at the 
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
+
+### `Terminal`
+
+```bash
+export VOCALSTACK_API_KEY="<your API key>"
+mkdir vocalstack-quickstart && cd vocalstack-quickstart
+touch settings.gradle.kts
+cat > build.gradle.kts <<'GRADLE'
+plugins { application }
+repositories { mavenCentral() }
+dependencies { implementation("com.vocalstack:vocalstack:2.9.0") }
+sourceSets { main { java.srcDir(".") } }
+application { mainClass = "Quickstart" }
+GRADLE
+gradle -q run
+```
 
 ### `Quickstart.java`
 
 ```java
-import com.vocalstack.VocalStack;
 import com.vocalstack.Upload;
+import com.vocalstack.VocalStack;
+import com.vocalstack.model.JobState;
 import com.vocalstack.model.SentenceView;
-import com.vocalstack.model.TranscriptSnapshot;
 import com.vocalstack.model.Transcription;
 import com.vocalstack.model.TranscriptionJob;
 import java.nio.file.Path;
+import java.util.Objects;
 
 public class Quickstart {
     public static void main(String[] args) {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             Transcription tx = vs.transcriptions().create(Upload.of(Path.of("talk.mp3")));
             TranscriptionJob job = vs.transcriptions().waitForJob(tx.id()); // queued -> transcribing -> done
-            if (!"done".equals(job.state().value())) {
-                throw new IllegalStateException("transcription " + job.state() + ": " + job.error());
+            if (!JobState.DONE.equals(job.state())) {
+                throw new IllegalStateException("transcription " + job.state() + ": " + Objects.toString(job.error(), ""));
             }
 
-            TranscriptSnapshot snapshot = vs.transcriptions().transcript(tx.id());
-            for (SentenceView sentence : snapshot.sentences()) {
-                System.out.println(sentence.text());
+            for (SentenceView s : vs.transcriptions().transcript(tx.id()).sentences()) {
+                System.out.println(s.text());
             }
         }
     }
