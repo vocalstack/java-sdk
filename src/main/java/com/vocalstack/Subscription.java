@@ -127,6 +127,8 @@ public final class Subscription implements AutoCloseable, Iterable<Subscription.
     private @Nullable List<Held> buffering = new ArrayList<>();
     private boolean endPushed;
     private boolean endSeen;
+    private boolean gone;
+    private @Nullable String goneWhy;
 
     private Subscription(String transcriptionId, WsConn conn, Function<@Nullable Long, TranscriptSnapshot> snap) {
         this.transcriptionId = transcriptionId;
@@ -228,9 +230,18 @@ public final class Subscription implements AutoCloseable, Iterable<Subscription.
                 continue;
             }
             if (in instanceof WsConn.Closed || in instanceof WsConn.Failed) {
-                sayClosed(in instanceof WsConn.Closed c ? c.reason() : null);
-                closed = true;
-                pushEnd();
+                String reason = in instanceof WsConn.Closed c ? c.reason() : null;
+                boolean now;
+                synchronized (mu) {
+                    gone = true;
+                    goneWhy = reason;
+                    now = buffering == null;
+                }
+                if (now) {
+                    sayClosed(reason);
+                    closed = true;
+                    pushEnd();
+                }
                 return;
             }
             String text = ((WsConn.Text) in).text();
@@ -389,7 +400,8 @@ public final class Subscription implements AutoCloseable, Iterable<Subscription.
             after = "gap".equals(reason) ? Long.valueOf(cursor) : null;
         }
         TranscriptSnapshot s = snap.apply(after);
-        List<Held> held;
+        boolean finish;
+        String why;
         synchronized (mu) {
             if (closed && "gap".equals(reason)) {
                 return;
@@ -397,14 +409,21 @@ public final class Subscription implements AutoCloseable, Iterable<Subscription.
             snapshot = "initial".equals(reason) || snapshot == null ? s : merge(snapshot, s);
             cursor = Math.max(cursor, s.lastSeq() == null ? -1 : s.lastSeq());
             push(new Snapshot(s, reason));
-            held = buffering == null ? List.of() : buffering;
+            List<Held> held = buffering == null ? List.of() : buffering;
             buffering = null;
-        }
-        for (Held h : held) {
-            JsonNode frame = Frames.tree(h.json());
-            if (frame != null) {
-                onFrame(frame, h.json());
+            for (Held h : held) {
+                JsonNode frame = Frames.tree(h.json());
+                if (frame != null) {
+                    onFrame(frame, h.json());
+                }
             }
+            finish = gone && buffering == null && !closed;
+            why = goneWhy;
+        }
+        if (finish) {
+            sayClosed(why);
+            closed = true;
+            pushEnd();
         }
     }
 

@@ -34,11 +34,11 @@ an `Async` twin returning a `CompletableFuture`.
 <dependency>
     <groupId>com.vocalstack</groupId>
     <artifactId>vocalstack</artifactId>
-    <version>2.9.0</version>
+    <version>2.9.2</version>
 </dependency>
 ```
 
-Gradle: `implementation("com.vocalstack:vocalstack:2.9.0")`. Live
+Gradle: `implementation("com.vocalstack:vocalstack:2.9.2")`. Live
 transcription (program 4) also needs `ffmpeg` on PATH.
 
 Speaker numbers start at 0. A speaker of `-1` means speaker labels were off

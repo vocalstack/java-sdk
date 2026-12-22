@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/stream-a-file.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/stream-a-file.md; edits here are overwritten. -->
 
 # Stream a file at full speed
 
@@ -23,11 +23,11 @@ A realtime session can take a whole file instead of a live microphone: you send 
 
 ## 1. Create a file session
 
-`POST /v1/realtime/sessions` with `input: { kind: "file" }` and the usual options (`spokenLanguage`, `translate`, `speakerLabels`). A file session sends no drafts unless you ask (`events: { drafts: true }`): a draft previews a live tail, and a file has none. The file's decoded length must fit `limits.maxDurationS` (`GET /v1/realtime/capabilities`); a longer one is refused with `invalid_audio`.
+`POST /v1/realtime/sessions` with `input: { kind: "file" }` and the usual options (`spokenLanguage`, `translate`, `speakerLabels`). A file session sends no drafts unless you ask (`events: { drafts: true }`): a draft previews a live tail, and a file has none. The file's decoded length must fit `limits.maxDurationS` (`GET /v1/realtime/capabilities`); a longer one is refused with `invalid_audio`. With `input: { kind: "url", url: "https://…" }` the server fetches the file itself: open the socket, send no bytes and no `eof`, and read the same frames.
 
 ## 2. Send the bytes
 
-Open the socket, wait for `session.ready`, then send the file as binary frames in chunks (the SDKs send 256 KB at a time and hold back while the socket's buffer is full), followed by `{"type":"eof"}`. Transcription starts at `eof`: no transcript frame arrives before it. `vs.realtime.transcribeFile` (TypeScript), `vs.realtime.transcribe_file` (Python), `$vs->realtime->transcribeFile` (PHP) and `vs.realtime().transcribeFile` (Java) do all of this in one call.
+Open the socket, wait for `session.ready`, then send the file as binary frames in chunks (the SDKs send 256 KB at a time and hold back while the socket's buffer is full), followed by `{"type":"eof"}`. Transcription starts at `eof`: no transcript frame arrives before it. `vs.realtime.transcribeFile` (TypeScript and Swift), `vs.realtime.transcribe_file` (Python and Ruby), `$vs->realtime->transcribeFile` (PHP), `vs.realtime().transcribeFile` (Java), `vs.Realtime.TranscribeFileAsync` (C#) and `vs.Realtime.TranscribeFile` (Go) do all of this in one call.
 
 ## 3. Follow the progress
 
@@ -50,12 +50,12 @@ After the last commit the server sends `session.done`: `reason` is `eof`, or `ma
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `StreamFile.java`
 
 ```java
-import com.vocalstack.Realtime;
+import com.vocalstack.Realtime.TranscribeCallbacks;
 import com.vocalstack.RealtimeTranscript;
 import com.vocalstack.VocalStack;
 import com.vocalstack.model.SessionOptions;
@@ -64,21 +64,18 @@ import java.nio.file.Path;
 
 public class StreamFile {
     public static void main(String[] args) {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
-            // transcribeFile creates the file session, sends the bytes and eof,
-            // and collects what comes back. Nothing is stored.
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
+            // transcribeFile creates the file session, sends the bytes and eof, and
+            // collects what comes back. Nothing is stored.
             RealtimeTranscript result = vs.realtime().transcribeFile(
                     Path.of("talk.mp3"),
-                    SessionOptions.builder().spokenLanguage("en").speakerLabels(SpeakerLabels.of("on")).build(),
-                    new Realtime.TranscribeCallbacks(
-                            p -> System.out.printf("%.0f s of %.0f s%n", p.processedS(), p.totalS() == null ? 0 : p.totalS()),
-                            s -> System.out.println("#" + s.seq() + " [" + s.speaker() + "] " + s.text())));
+                    SessionOptions.builder().spokenLanguage("en").speakerLabels(SpeakerLabels.ON).build(),
+                    new TranscribeCallbacks(
+                            p -> System.out.printf("%.0f s of %s s%n", p.processedS(), p.totalS() == null ? "?" : String.format("%.0f", p.totalS())),
+                            segment -> System.out.println("#" + segment.seq() + " [" + segment.speaker() + "] " + segment.text())));
 
             System.out.println(result.text());
-            System.out.println(result.doneReason() + " " + result.stats());
+            System.out.println(result.doneReason() + ": " + (result.stats() == null ? null : result.stats().realtimeFactor()) + "× real time");
         }
     }
 }
