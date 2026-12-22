@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/listen.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/listen.md; edits here are overwritten. -->
 
 # Listen
 
@@ -8,7 +8,7 @@
 |---|---|
 | `GET /v1/transcriptions/{id}/transcript` | Get a transcript |
 | `GET /v1/transcriptions/{id}` | Get a transcription |
-| `WS /v1/transcriptions/{id}/subscribe` | Follow a recording: first frame `subscribe.ready {lastSeq}`, then `GET /v1/transcriptions/{id}/transcript` and discard buffered frames with `seq <= lastSeq`. |
+| `WS /v1/transcriptions/{id}/subscribe` | Follow a recording: first frame `subscribe.ready {lastSeq}`, then `GET /v1/transcriptions/{id}/transcript` and discard buffered frames with `cursor <= lastSeq`. |
 
 Anyone allowed to read a transcription can follow it live over its subscribe socket: the owner with an API key, a reader with a share link's code, anyone at all on a public broadcast. The socket sends what changes from the moment it opens; what was said before is read once, from a snapshot. Getting the two to meet without a gap or a duplicate is the whole trick, and the cursor makes it exact.
 
@@ -22,7 +22,7 @@ Open `WS /v1/transcriptions/{id}/subscribe`. The owner sends the API key as `Aut
 
 ## 3. Catch up
 
-Read `GET /v1/transcriptions/{id}/transcript` (same `lang`, same credential): every sentence and segment up to the snapshot's own `lastSeq`. Every durable frame on the socket carries a `cursor`, gapless per transcription; skip the frames whose `cursor` is at or below the snapshot's `lastSeq` (they are in it already) and apply the rest in order. A listener gets a `noop` frame in place of one withheld from it, so the cursor never skips. If it does jump (a dropped frame, `subscribe.gap`), read the transcript again with `after=<cursor>` and carry on from its `lastSeq`. `vs.transcriptions.subscribe` in the TypeScript SDK does all of this and hands you the snapshot first. When that second read fails (a rate limit, a network blip) it holds the frames that arrive and asks again, waiting 1, 2, 4 and up to 30 seconds between tries, or as long as a rate limit asks. If the transcript still cannot be read after a minute, or the answer is a refusal, the subscription ends with a `closed` event whose `reason` is `catch-up failed`: subscribe again to start from a fresh snapshot. To come back after any dropped subscription without reading the whole transcript again, pass the old subscription's `cursor` as `since` (`vs.transcriptions.subscribe(id, { since: sub.cursor })`): its first snapshot is then only what changed after that cursor, merged like a gap. A subscriber that falls behind (it reads frames more slowly than they are sent) is closed with code 4004: subscribe again and come back from the last `cursor` you applied, the same way.
+Read `GET /v1/transcriptions/{id}/transcript` (same `lang`, same credential): every sentence and segment up to the snapshot's own `lastSeq`. Every durable frame on the socket carries a `cursor`, gapless per transcription; skip the frames whose `cursor` is at or below the snapshot's `lastSeq` (they are in it already) and apply the rest in order. A listener gets a `noop` frame in place of one withheld from it, so the cursor never skips. If it does jump (a dropped frame, `subscribe.gap`), read the transcript again with `after=<cursor>` and carry on from its `lastSeq`. `vs.transcriptions.subscribe` in the TypeScript SDK (and the subscribe of the Java, C#, Go, Swift and Ruby SDKs) does all of this and hands you the snapshot first. When that second read fails (a rate limit, a network blip) it holds the frames that arrive and asks again, waiting 1, 2, 4 and up to 30 seconds between tries, or as long as a rate limit asks. If the transcript still cannot be read after a minute, or the answer is a refusal, the subscription ends with a `closed` event whose `reason` is `catch-up failed`: subscribe again to start from a fresh snapshot. To come back after any dropped subscription without reading the whole transcript again, pass the old subscription's `cursor` as `since` (`vs.transcriptions.subscribe(id, { since: sub.cursor })`): its first snapshot is then only what changed after that cursor, merged like a gap. A subscriber that falls behind (it reads frames more slowly than they are sent) is closed with code 4004: subscribe again and come back from the last `cursor` you applied, the same way.
 
 ```text
 +0.0s {"type":"subscribe.ready","transcriptionId":"5c0d…","lastSeq":41,"state":"live","instance":"api-1"}
@@ -44,7 +44,7 @@ At `ended` the socket stays open: corrections and the last translations can stil
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Listen.java`
 
@@ -54,37 +54,40 @@ import com.vocalstack.VocalStack;
 import com.vocalstack.model.SentenceView;
 import com.vocalstack.model.ServerFrame;
 import com.vocalstack.model.SubscriberFrame;
+import com.vocalstack.model.TranscriptSnapshot;
+import java.util.List;
+import java.util.Map;
 
 public class Listen {
     public static void main(String[] args) {
-        String transcriptionId = args[0]; // a transcription's id, or a broadcast's currentTranscription().transcriptionId()
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
-            // The owner, with the key. A share link's reader: .access(ListenerAccess.shareCode("CODE")).asOwner(false).
-            // The subscription reads the snapshot, then hands on live frames in order, and catches up by
-            // itself (a gap snapshot) when a frame skips ahead of its cursor.
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
+            String transcriptionId = args[0]; // a transcription's id, or a broadcast's currentTranscription().transcriptionId()
+
+            // The owner, with the key. A share link's reader: VocalStack.builder().baseUrl(...) with no key, and
+            // .access(ListenerAccess.shareCode("CODE")).asOwner(false); a public broadcast's listener: .asOwner(false).
             try (Subscription sub = vs.transcriptions().subscribe(transcriptionId, Subscription.Options.create().lang("es"))) {
+
+                // subscribe() returns once subscribe.ready and the snapshot are in: what
+                // was said before you came, then only frames past its cursor, gaps healed.
+                TranscriptSnapshot snapshot = sub.snapshot();
+                for (SentenceView s : snapshot == null ? List.<SentenceView>of() : snapshot.sentences()) {
+                    Map<String, String> tr = s.translations() == null ? Map.of() : s.translations();
+                    System.out.println(s.text() + " " + tr.getOrDefault("es", ""));
+                }
+
                 for (Subscription.Event event : sub) {
-                    if (event instanceof Subscription.Snapshot s) {
-                        for (SentenceView sentence : s.snapshot().sentences()) {
-                            String es = sentence.translations() == null ? "" : sentence.translations().getOrDefault("es", "");
-                            System.out.println(sentence.text() + " " + es);
+                    if (!(event instanceof Subscription.Frame frame)) {
+                        continue;
+                    }
+                    if (frame.serverFrame() instanceof ServerFrame.TranscriptCommitted c) {
+                        System.out.println(c.segment().text());
+                    } else if (frame.serverFrame() instanceof ServerFrame.TranscriptTranslated t) {
+                        System.out.println("  es: " + t.translations().get("es"));
+                    } else if (frame.subscriberFrame() instanceof SubscriberFrame.RecordingState r) {
+                        System.out.println("[" + r.state() + "]");
+                        if (r.state().value().equals("finalized")) {
+                            sub.close();
                         }
-                    } else if (event instanceof Subscription.Frame f) {
-                        if (f.serverFrame() instanceof ServerFrame.TranscriptCommitted c) {
-                            System.out.println(c.segment().text());
-                        } else if (f.serverFrame() instanceof ServerFrame.TranscriptTranslated t) {
-                            System.out.println("  es: " + t.translations().get("es"));
-                        } else if (f.subscriberFrame() instanceof SubscriberFrame.RecordingState r) {
-                            System.out.println("[" + r.state() + "]");
-                            if ("finalized".equals(r.state().value())) {
-                                sub.close();
-                            }
-                        }
-                    } else if (event instanceof Subscription.Closed c) {
-                        System.out.println("closed " + c.reason());
                     }
                 }
             }

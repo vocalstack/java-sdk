@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 public record Blocked(
         @JsonProperty("at") String at,
         @JsonProperty("contact") String contact,
-        @JsonProperty("reason") String reason
+        @JsonProperty("reason") String reason,
+        @JsonProperty("state") @Nullable BlockedState state
 ) {
     public static Builder builder() {
         return new Builder();
@@ -18,6 +19,7 @@ public record Blocked(
         b.at = at;
         b.contact = contact;
         b.reason = reason;
+        b.state = state;
         return b;
     }
 
@@ -25,6 +27,7 @@ public record Blocked(
         private @Nullable String at;
         private @Nullable String contact;
         private @Nullable String reason;
+        private @Nullable BlockedState state;
 
         private Builder() {
         }
@@ -44,9 +47,14 @@ public record Blocked(
             return this;
         }
 
+        public Builder state(@Nullable BlockedState state) {
+            this.state = state;
+            return this;
+        }
+
         @SuppressWarnings("NullAway")
         public Blocked build() {
-            return new Blocked(at, contact, reason);
+            return new Blocked(at, contact, reason, state);
         }
     }
 }
