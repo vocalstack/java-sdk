@@ -11,6 +11,7 @@ public record CreateTranscription(
         @JsonProperty("keepVideo") @Nullable Boolean keepVideo,
         @JsonProperty("metadata") @Nullable MetadataPatch metadata,
         @JsonProperty("name") @Nullable String name,
+        @JsonProperty("page") @Nullable CapturePage page,
         @JsonProperty("settings") @Nullable SettingsPatch settings,
         @JsonProperty("shareLink") @Nullable Boolean shareLink,
         @JsonProperty("startS") @Nullable Double startS,
@@ -29,6 +30,7 @@ public record CreateTranscription(
         b.keepVideo = keepVideo;
         b.metadata = metadata;
         b.name = name;
+        b.page = page;
         b.settings = settings;
         b.shareLink = shareLink;
         b.startS = startS;
@@ -44,6 +46,7 @@ public record CreateTranscription(
         private @Nullable Boolean keepVideo;
         private @Nullable MetadataPatch metadata;
         private @Nullable String name;
+        private @Nullable CapturePage page;
         private @Nullable SettingsPatch settings;
         private @Nullable Boolean shareLink;
         private @Nullable Double startS;
@@ -83,6 +86,11 @@ public record CreateTranscription(
             return this;
         }
 
+        public Builder page(@Nullable CapturePage page) {
+            this.page = page;
+            return this;
+        }
+
         public Builder settings(@Nullable SettingsPatch settings) {
             this.settings = settings;
             return this;
@@ -110,7 +118,7 @@ public record CreateTranscription(
 
         @SuppressWarnings("NullAway")
         public CreateTranscription build() {
-            return new CreateTranscription(crop, durationS, endS, keepVideo, metadata, name, settings, shareLink, startS, uploadId, url);
+            return new CreateTranscription(crop, durationS, endS, keepVideo, metadata, name, page, settings, shareLink, startS, uploadId, url);
         }
     }
 }

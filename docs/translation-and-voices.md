@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/translation-and-voices.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/translation-and-voices.md; edits here are overwritten. -->
 
 # Live translation and spoken translations
 
@@ -41,18 +41,18 @@ With `sentences: { enabled: true }`, the server also assembles commits into sent
 +2.6s {"type":"transcript.committed","segment":{"seq":0,"start":0.0,"end":1.4,"text":"Good morning, everyone.","speaker":0,"words":[]}}
 +2.7s {"type":"transcript.sentence","sentence":{"sentenceId":0,"status":"open","text":"Good morning, everyone.","seqs":[0],"speaker":0,"start":0.0,"end":1.4,"translations":{"es":"Buenos días a todos."}}}
 +3.9s {"type":"transcript.sentence","sentence":{"sentenceId":0,"status":"closed","text":"Good morning, everyone.","seqs":[0],"speaker":0,"start":0.0,"end":1.4,"translations":{"es":"Buenos días a todos."}}}
-+5.0s {"type":"transcript.voice","sentenceId":0,"generation":0,"lang":"es","voice":"es_ES-davefx-medium","format":"ogg","durationS":1.3,"synthS":0.4,"part":0,"parts":1,"voiceKey":"","audio":"T2dnUwACAAAA…"}
++5.0s {"type":"transcript.voice","sentenceId":0,"generation":0,"lang":"es","voice":"M1","format":"ogg","durationS":1.3,"synthS":0.4,"part":0,"parts":1,"audio":"T2dnUwACAAAA…"}
 ```
 
 ## 5. For a transcription's listeners
 
-A listener on the subscribe socket asks with `lang=es` (translations filtered to Spanish, [Listen](listen.md)); a clip reaches every listener on that language, synthesised once. VocalStack picks the voice, and the host's `settings.voiceCloning` says whether cloned voices are used. A transcription speaks only when its settings ask for it: `settings: { translationTts: true }` on the transcription, or on the broadcast it is made in. `translationTts` is text-to-speech of translations only, off unless asked for: when on, every translation language a listener reads (up to the transcription's 10 translation languages, the same limit as translations) is spoken live as each sentence lands. A file, or a recording that has ended, is read aloud in a language only once it is asked for: listed in `settings.translate` when it is created, or picked by a listener (`POST /v1/transcriptions/{id}/voice`, below). Reading its text in a language starts no voice. A line already in the language picked plays its original audio; off, nothing is spoken. On a stored transcription, `transcript.voice` carries a `url` instead of `audio`: fetch it with `GET /v1/transcriptions/{id}/voice/{sentence}?lang=es` (Ogg/Opus; `format=caf` for Apple). `transcript.voiceStatus` says when a voice is still `preparing` (its clips are held and will come) or `unavailable`; `done` only closes a line spoken in pieces and shows nothing. Once it has ended, `GET /v1/transcriptions/{id}/voice` lists every clip left behind, language by language, and `POST /v1/transcriptions/{id}/voice` reads the rest with `voices: "cloned"` (and `consent: true`) or `voices: "synthetic"`: the row whose `chosenFor` names that kind is the reading to play, its clips fetched with `voice=<voiceKey>`.
+A listener on the subscribe socket asks with `lang=es` (translations filtered to Spanish, [Listen](listen.md)); a clip reaches every listener on that language, synthesised once. VocalStack picks the voice, and the host's `settings.voiceCloning` says whether cloned voices are used; turning it on takes `voiceCloningConsent: true` in the same request, the host's word that everyone speaking agreed to have their voice cloned. `settings.backgroundSound` says what plays under the voices: `keep` (the default) the original music and ambience, separated from the speech, `remove` nothing; live, a listener who asks with `{"type":"subscribe.update","background":true}` gets it as `transcript.background` pieces. A transcription speaks only when its settings ask for it: `settings: { translationTts: true }` on the transcription, or on the broadcast it is made in. `translationTts` is text-to-speech of translations only, off unless asked for: when on, every translation language a listener reads (up to the transcription's 10 translation languages, the same limit as translations) is spoken live as each sentence lands. A file, or a recording that has ended, is read aloud in a language only once it is asked for: listed in `settings.translate` when it is created, or picked by a listener (`POST /v1/transcriptions/{id}/voice`, below). Reading its text in a language starts no voice. A line already in the language picked plays its original audio; off, nothing is spoken. On a stored transcription, `transcript.voice` carries a `url` instead of `audio`: fetch it with `GET /v1/transcriptions/{id}/voice/{sentence}?lang=es` (Ogg/Opus; `format=caf` for Apple); `oggUrl` and `cafUrl`, when the frame has them, are the same clip straight from storage, with no credential, for 7 days after it was made. `transcript.voiceStatus` says when a voice is still `preparing` (its clips are held and will come) or `unavailable`; `done` only closes a line spoken in pieces and shows nothing. Once it has ended, `GET /v1/transcriptions/{id}/voice` lists every clip left behind, language by language, and `POST /v1/transcriptions/{id}/voice` reads the rest with `voices: "cloned"` (and `consent: true`) or `voices: "synthetic"`: the row whose `chosenFor` names that kind is the reading to play, its clips fetched with `voice=<voiceKey>`.
 
 ## 6. Read a finished transcription in another language
 
 A transcription is translated only into the languages asked for: nothing is translated into English or any other language by itself. Read it with `lang=fr` (`GET /v1/transcriptions/{id}/transcript`) and the lines not yet in French are translated in the background, 40 at a time, many batches at once. The answer comes within a few seconds with what is ready; `translationPending: true` means more are coming. They arrive as `translation.lines` frames on the subscribe socket (merge each line by `sentenceId`), or read again after a few seconds. `translationPending` false means nothing more is coming.
 
-An export in a language not yet translated (SRT, WebVTT, PDF, DOCX, XLSX, JSON, Markdown) never comes back half translated: it answers `503` with the code `translation_pending` and a `Retry-After` header, and is ready when asked again after that many seconds. Treat it as a wait, not a failure. MCP's `get_transcription` waits for it by itself.
+An export in a language not yet translated (SRT, WebVTT, PDF, XLSX, JSON, Markdown, plain text) never comes back half translated: it answers `503` with the code `translation_pending` and a `Retry-After` header, and is ready when asked again after that many seconds. Treat it as a wait, not a failure. MCP's `get_transcription` waits for it by itself.
 
 A line the translator refused, after every retry, has no entry for that language in its `translations` (the key is absent, never `null`). In a JSON export its `text` is `""` with `untranslated: true`; SRT and WebVTT leave the cue out, and Markdown leaves the line out. Show such a line as missing, not in its original language.
 
@@ -66,30 +66,35 @@ To have a file read aloud in a language, ask for it with `POST /v1/transcription
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `Translate.java`
 
 ```java
+import com.vocalstack.RealtimeOptions;
 import com.vocalstack.RealtimeSession;
 import com.vocalstack.VocalStack;
 import com.vocalstack.model.InputKind;
 import com.vocalstack.model.InputOptions;
 import com.vocalstack.model.SentenceOptions;
+import com.vocalstack.model.SentenceSegment;
+import com.vocalstack.model.SentenceStatus;
 import com.vocalstack.model.ServerFrame;
 import com.vocalstack.model.SessionOptions;
 import com.vocalstack.model.VoiceCatalogue;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
 
 public class Translate {
-    public static void main(String[] args) throws Exception {
-        try (VocalStack vs = VocalStack.builder()
-                .baseUrl("https://api.vocalstack.com")
-                .apiKey(System.getenv("VOCALSTACK_API_KEY"))
-                .build()) {
+    public static void main(String[] args) {
+        try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(System.getenv("VOCALSTACK_API_KEY")).build()) {
             // For information: VocalStack picks the voice that reads each speaker.
             VoiceCatalogue catalogue = vs.voices().available("es");
             if (catalogue.voices().isEmpty()) {
@@ -98,25 +103,44 @@ public class Translate {
 
             // A file at full speed here; a microphone works the same (Stream a microphone).
             SessionOptions options = SessionOptions.builder()
-                    .input(InputOptions.builder().kind(InputKind.of("file")).build())
+                    .input(InputOptions.builder().kind(InputKind.FILE).build())
                     .spokenLanguage("en")
                     .translate(List.of("es"))
                     .sentences(SentenceOptions.builder().enabled(true).build())
                     .voice(List.of("es"))
                     .build();
-            try (RealtimeSession session = vs.realtime().connect(options)) {
-                Thread sender = new Thread(() -> session.sendFile(Path.of("talk.mp3")));
-                sender.start();
-                for (ServerFrame event : session) {
-                    if (event instanceof ServerFrame.TranscriptSentence s && "closed".equals(String.valueOf(s.sentence().status()))) {
-                        System.out.println(s.sentence().text());
-                        System.out.println("  es: " + (s.sentence().translations() == null ? null : s.sentence().translations().get("es")));
-                    } else if (event instanceof ServerFrame.TranscriptVoice v && v.audio() != null) {
-                        long part = v.part() == null ? 0 : v.part();
-                        Files.write(Path.of("es-" + v.sentenceId() + "-" + part + ".ogg"), Base64.getDecoder().decode(v.audio()));
+            // The clips arrive as transcript.voice frames: onFrame sees every frame.
+            RealtimeOptions clips = RealtimeOptions.builder().onFrame(f -> {
+                if (f instanceof ServerFrame.TranscriptVoice v && v.audio() != null) {
+                    try {
+                        Files.write(Path.of("es-" + v.sentenceId() + "-" + Objects.requireNonNullElse(v.part(), 0L) + ".ogg"), Base64.getDecoder().decode(v.audio()));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
                     }
                 }
-                sender.join();
+            }).build();
+            try (RealtimeSession session = vs.realtime().connect(options, clips)) {
+                Thread sender = new Thread(() -> session.sendFile(Path.of("talk.mp3")));
+                sender.setDaemon(true);
+                sender.start();
+
+                Map<Long, SentenceSegment> sentences = new TreeMap<>();
+                for (ServerFrame event : session) {
+                    if (!(event instanceof ServerFrame.TranscriptSentence ev)) {
+                        continue;
+                    }
+                    SentenceSegment s = ev.sentence();
+                    if (SentenceStatus.DROPPED.equals(s.status())) {
+                        sentences.remove(s.sentenceId());
+                    } else {
+                        sentences.put(s.sentenceId(), s); // upsert by sentenceId
+                    }
+                    if (SentenceStatus.CLOSED.equals(s.status())) {
+                        Map<String, String> tr = Objects.requireNonNullElse(s.translations(), Map.of());
+                        System.out.println(s.text() + "\n  es: " + tr.get("es"));
+                    }
+                }
+                System.out.println(sentences.size() + " sentences; the Spanish clips are es-<sentence>-<part>.ogg");
             }
         }
     }

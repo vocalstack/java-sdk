@@ -1,4 +1,4 @@
-<!-- The Java edition of https://api.vocalstack.com/docs/guides/connect-an-app.md -->
+<!-- Generated from https://api.vocalstack.com/docs/guides/connect-an-app.md; edits here are overwritten. -->
 
 # Connect an app with one click
 
@@ -47,17 +47,17 @@ The dashboard asks the person to sign in if they are not, then shows your `redir
 
 Within two minutes, post the code with the verifier and the same `redirect_uri` to `POST /v1/connect/token`, form-encoded, from your server. No API key is needed: the code and its verifier are the proof. The answer carries the key (`access_token`), its id, the granted `scope`, its `reach` and the `workspace` the person picked (its `id`, `name`, whether it is their `personal` one, and `iconUrl`); store the key as you would one your user pasted. It is shown once, in this answer.
 
-A code works once. A second redemption, a wrong verifier, a different `redirect_uri` or an expired code answers `400` with `{"error": "invalid_grant", "error_description": "…"}` (and spends the code); a missing or repeated parameter is `invalid_request`, any `grant_type` but `authorization_code` is `unsupported_grant_type`. A request from a web page is refused: keys are for servers.
+A code works once. A second redemption, a wrong verifier, a different `redirect_uri` or an expired code answers `400` with `{"error": "invalid_grant", "error_description": "…"}` (and spends the code; a second redemption with the right verifier and `redirect_uri` also revokes the key the first one issued); a missing or repeated parameter is `invalid_request`, any `grant_type` but `authorization_code` is `unsupported_grant_type`. A request from a web page is refused: keys are for servers.
 
 A standard OAuth 2.0 client (an automation platform's built-in OAuth 2 sign-in, an OAuth library) works as it is: give it `https://app.vocalstack.com/connect` as the authorization URL and `https://api.vocalstack.com/v1/connect/token` as the token URL, with PKCE (`S256`), any client ID, no secret and the scope `read write`, and add `client_name` (and `reach` if you want it) to the authorization URL's parameters. Because it sends its `client_id` (or HTTP Basic client authentication), the answer's `token_type` is `Bearer`, so the client sends the key as `Authorization: Bearer`. The answer has no `expires_in` or `refresh_token`: the key lasts until it is revoked.
 
 ## 4. Afterwards
 
-The key is listed in Developers → API keys under your `client_name`, marked as a connected app, where the person can revoke it. Use it like any key: `GET /v1/me` says who it is and names its `workspace` again, so a rename or a new icon reaches your app. A key belongs to one workspace: everything it makes lands there and is billed there, and to work in another workspace the person connects again and picks it. `workspace.iconUrl` is the workspace's own icon (a PNG), a link relative to the API's address that needs no key; it is null when the workspace has none. Connecting again makes a new key and leaves the old one working until it is revoked, so revoke the key you replace, or let the person do it. An app that streams to the account over RTMP makes a stream key of its own with `POST /v1/rtmp/keys`; it works while the app's key does, so revoking the app stops its stream too.
+The key is listed in Developers → API keys under your `client_name`, marked as a connected app, where the person can revoke it. Use it like any key: `GET /v1/me` says who it is and names its `workspace` again, so a rename or a new icon reaches your app. A key belongs to one workspace: everything it makes lands there and is billed there, and to work in another workspace the person connects again and picks it. `workspace.iconUrl` is the workspace's own icon (a PNG), a link relative to the API's address that needs no key; it is null when the workspace has none. Connecting again makes a new key and revokes the one the same person got earlier for the same app (the same `client_name` and `redirect_uri`) and workspace, so your app holds one key per person and workspace. When the person signs out of your app or switches workspace, revoke the key it holds with `POST /v1/connect/revoke`, sent with that key and no body: it answers `204` and the key stops working at once. An app that streams to the account over RTMP makes a stream key of its own with `POST /v1/rtmp/keys`; it works while the app's key does, so revoking the app stops its stream too.
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys, on Java 17 or newer with `com.vocalstack:vocalstack` on the classpath (see the README for Maven and Gradle).
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `ConnectApp.java`
 
@@ -66,38 +66,42 @@ import com.vocalstack.VocalStack;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public class ConnectApp {
     static final String DASHBOARD = System.getenv().getOrDefault("VOCALSTACK_DASHBOARD_URL", "https://app.vocalstack.com");
     static final String REDIRECT_URI = "https://example.com/api/vocalstack/callback";
-    // One sign-in in flight per state; keep these in your session store instead.
+    // One sign-in in flight; keep these in your session store instead.
     static final Map<String, String> PENDING = new ConcurrentHashMap<>();
     static final SecureRandom RANDOM = new SecureRandom();
 
-    static String token(int bytes) {
-        byte[] b = new byte[bytes];
-        RANDOM.nextBytes(b);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    static String base64url(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    static String connectUrl() throws Exception {
-        String state = token(24);
-        String verifier = token(48);
+    static String randomBase64url(int bytes) {
+        byte[] b = new byte[bytes];
+        RANDOM.nextBytes(b);
+        return base64url(b);
+    }
+
+    public static String connectUrl() throws NoSuchAlgorithmException {
+        String state = randomBase64url(24);
+        String verifier = randomBase64url(48);
         PENDING.put(state, verifier);
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-        String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         Map<String, String> q = new LinkedHashMap<>();
         q.put("response_type", "code");
         q.put("client_name", "example.com (My CMS)");
         q.put("redirect_uri", REDIRECT_URI);
         q.put("state", state);
-        q.put("code_challenge", challenge);
+        q.put("code_challenge", base64url(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII))));
         q.put("code_challenge_method", "S256");
         q.put("scope", "read write");
         return DASHBOARD + "/connect?" + q.entrySet().stream()
@@ -105,7 +109,7 @@ public class ConnectApp {
                 .collect(Collectors.joining("&"));
     }
 
-    static String callback(Map<String, String> query) {
+    public static String callback(Map<String, String> query) {
         String verifier = PENDING.remove(query.getOrDefault("state", ""));
         if (verifier == null) {
             throw new IllegalStateException("unknown or reused state");
@@ -118,18 +122,15 @@ public class ConnectApp {
         try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").build()) {
             token = vs.connect().token(query.getOrDefault("code", ""), verifier, REDIRECT_URI);
         }
-        String key = (String) token.get("access_token");
-        System.out.println("connected (" + token.get("scope") + ")");
+        Map<?, ?> workspace = (Map<?, ?>) token.get("workspace");
+        System.out.println("connected to " + workspace.get("name") + " (" + token.get("scope") + ")");
 
+        String key = (String) token.get("access_token");
         try (VocalStack vs = VocalStack.builder().baseUrl("https://api.vocalstack.com").apiKey(key).build()) {
             Map<String, Object> me = vs.me().get();
-            System.out.println(String.valueOf(me.get("apiKeyId")).equals(String.valueOf(token.get("key_id"))));
+            System.out.println(Objects.equals(me.get("apiKeyId"), token.get("key_id")));
         }
         return key;
-    }
-
-    public static void main(String[] args) throws Exception {
-        System.out.println("Send the person to " + connectUrl());
     }
 }
 ```
